@@ -15,9 +15,11 @@ import {
   HeadingPitchRange,
   GeometryInstance,
   LabelStyle,
+  Material,
   Matrix4,
   PerInstanceColorAppearance,
-  PolylineGlowMaterialProperty,
+  Polyline,
+  PolylineCollection,
   Primitive,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
@@ -80,6 +82,14 @@ function nfzModelMatrix(centerX: number, centerZ: number, centerY: number) {
     new Cartesian3(centerX, centerZ, centerY),
     new Matrix4(),
   );
+}
+
+function localPolylinePoint(position: { x: number; y: number; z: number }) {
+  return new Cartesian3(position.x, position.z, position.y);
+}
+
+function colorMaterial(color: Color) {
+  return Material.fromType("Color", { color });
 }
 
 export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
@@ -286,35 +296,22 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     });
 
     const droneEntities = new Map(stateRef.current.drones.map((drone) => [drone.id, makeDroneEntity(dataSource, drone)]));
-    const trailEntities = new Map(
-      stateRef.current.drones.map((drone) => [
-        drone.id,
-        dataSource.entities.add({
-          id: `${drone.id}-trail`,
-          polyline: {
-            positions: [],
-            width: 2,
-            material: new PolylineGlowMaterialProperty({
-              glowPower: 0.18,
-              color: Color.fromCssColorString(drone.color).withAlpha(0.65),
-            }),
-          },
-        }),
-      ]),
-    );
-    const losEntities = new Map(
-      stateRef.current.drones.map((drone) => [
-        drone.id,
-        dataSource.entities.add({
-          id: `${drone.id}-los`,
-          polyline: {
-            positions: [observerPosition, enuToCartesian(drone.position)],
-            width: 3,
-            material: new ColorMaterialProperty(Color.LIME.withAlpha(0.72)),
-          },
-        }),
-      ]),
-    );
+    const trailCollection = viewer.scene.primitives.add(new PolylineCollection({ modelMatrix: enuToFixedFrame }));
+    const losCollection = viewer.scene.primitives.add(new PolylineCollection({ modelMatrix: enuToFixedFrame }));
+    const trailPolylines = new Map<string, Polyline>();
+    const losPolylines = new Map<string, Polyline>();
+    for (const drone of stateRef.current.drones) {
+      trailPolylines.set(drone.id, trailCollection.add({
+        positions: drone.trail.map(localPolylinePoint),
+        width: 6,
+        material: colorMaterial(Color.fromCssColorString(drone.color).withAlpha(0.95)),
+      }));
+      losPolylines.set(drone.id, losCollection.add({
+        positions: [localPolylinePoint(stateRef.current.observer.position), localPolylinePoint(drone.position)],
+        width: 2,
+        material: colorMaterial(Color.LIME.withAlpha(0.9)),
+      }));
+    }
 
     viewer.camera.lookAt(
       enuScalarToCartesian(zone.centerX, zone.centerZ, (zone.minY + zone.maxY) / 2),
@@ -343,18 +340,16 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
             drone.breach ? Color.RED.withAlpha(1) : Color.fromCssColorString(drone.color).withAlpha(0.92),
           );
         }
-        const trail = trailEntities.get(drone.id);
-        if (trail?.polyline) {
-          trail.polyline.show = new ConstantProperty(showTrailsRef.current);
-          trail.polyline.positions = new ConstantProperty(drone.trail.map(enuToCartesian));
+        const trail = trailPolylines.get(drone.id);
+        if (trail) {
+          trail.show = showTrailsRef.current;
+          trail.positions = drone.trail.map(localPolylinePoint);
         }
-        const los = losEntities.get(drone.id);
-        if (los?.polyline) {
-          los.polyline.show = new ConstantProperty(showLosRef.current);
-          los.polyline.positions = new ConstantProperty([observerPosition, position]);
-          los.polyline.material = new ColorMaterialProperty(
-            drone.losClear ? Color.LIME.withAlpha(0.72) : Color.RED.withAlpha(0.82),
-          );
+        const los = losPolylines.get(drone.id);
+        if (los) {
+          los.show = showLosRef.current;
+          los.positions = [localPolylinePoint(stateRef.current.observer.position), localPolylinePoint(drone.position)];
+          los.material = colorMaterial(drone.losClear ? Color.LIME.withAlpha(0.95) : Color.RED.withAlpha(0.98));
         }
       }
 
