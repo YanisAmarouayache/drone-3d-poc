@@ -8,6 +8,7 @@ import {
   ConstantProperty,
   ConstantPositionProperty,
   CustomDataSource,
+  Entity,
   HeadingPitchRoll,
   LabelStyle,
   Matrix4,
@@ -140,7 +141,7 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     viewer.dataSources.add(dataSource);
 
     const zone = stateRef.current.noFlyZone;
-    dataSource.entities.add({
+    const noFlyZoneEntity = dataSource.entities.add({
       id: zone.id,
       name: "NFZ-A",
       position: enuScalarToCartesian(zone.centerX, zone.centerZ, (zone.minY + zone.maxY) / 2),
@@ -148,7 +149,7 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
         length: zone.maxY - zone.minY,
         topRadius: zone.radius,
         bottomRadius: zone.radius,
-        material: Color.RED.withAlpha(0.26),
+        material: Color.RED.withAlpha(0.18),
         outline: true,
         outlineColor: Color.RED.withAlpha(1),
       },
@@ -162,12 +163,13 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
         pixelOffset: new Cartesian2(0, -40),
       },
     });
+    const noFlyZoneRingEntities: Entity[] = [];
     for (const [id, y, width] of [
       ["floor", zone.minY, 4],
       ["ceiling", zone.maxY, 4],
       ["mid", (zone.minY + zone.maxY) / 2, 2],
     ] as const) {
-      dataSource.entities.add({
+      noFlyZoneRingEntities.push(dataSource.entities.add({
         id: `${zone.id}-${id}-ring`,
         polyline: {
           positions: nfzRingPositions(zone.centerX, zone.centerZ, zone.radius, y),
@@ -177,20 +179,21 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
             color: Color.RED.withAlpha(0.95),
           }),
         },
-      });
+      }));
     }
+    const noFlyZoneEdgeEntities: Entity[] = [];
     for (let index = 0; index < 8; index += 1) {
       const angle = (index / 8) * Math.PI * 2;
       const x = zone.centerX + Math.cos(angle) * zone.radius;
       const z = zone.centerZ + Math.sin(angle) * zone.radius;
-      dataSource.entities.add({
+      noFlyZoneEdgeEntities.push(dataSource.entities.add({
         id: `${zone.id}-edge-${index}`,
         polyline: {
           positions: [enuScalarToCartesian(x, z, zone.minY), enuScalarToCartesian(x, z, zone.maxY)],
           width: 2,
           material: new ColorMaterialProperty(Color.RED.withAlpha(0.8)),
         },
-      });
+      }));
     }
 
     const observerPosition = enuToCartesian(stateRef.current.observer.position);
@@ -286,6 +289,35 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
           los.polyline.material = new ColorMaterialProperty(
             drone.losClear ? Color.LIME.withAlpha(0.72) : Color.RED.withAlpha(0.82),
           );
+        }
+      }
+
+      const activeBreach = stateRef.current.drones.some((drone) => drone.breach);
+      if (noFlyZoneEntity.cylinder) {
+        noFlyZoneEntity.cylinder.material = new ColorMaterialProperty(
+          activeBreach ? Color.YELLOW.withAlpha(0.46) : Color.RED.withAlpha(0.18),
+        );
+        noFlyZoneEntity.cylinder.outlineColor = new ConstantProperty(
+          activeBreach ? Color.YELLOW.withAlpha(1) : Color.RED.withAlpha(1),
+        );
+      }
+      if (noFlyZoneEntity.label) {
+        noFlyZoneEntity.label.text = new ConstantProperty(activeBreach ? "NFZ-A / ACTIVE BREACH" : "NFZ-A / CYLINDER");
+        noFlyZoneEntity.label.fillColor = new ConstantProperty(activeBreach ? Color.YELLOW : Color.RED);
+      }
+      for (const ring of noFlyZoneRingEntities) {
+        if (ring.polyline) {
+          ring.polyline.width = new ConstantProperty(activeBreach ? 7 : 4);
+          ring.polyline.material = new PolylineGlowMaterialProperty({
+            glowPower: activeBreach ? 0.38 : 0.22,
+            color: activeBreach ? Color.YELLOW.withAlpha(1) : Color.RED.withAlpha(0.95),
+          });
+        }
+      }
+      for (const edge of noFlyZoneEdgeEntities) {
+        if (edge.polyline) {
+          edge.polyline.width = new ConstantProperty(activeBreach ? 4 : 2);
+          edge.polyline.material = new ColorMaterialProperty(activeBreach ? Color.YELLOW.withAlpha(1) : Color.RED.withAlpha(0.8));
         }
       }
 

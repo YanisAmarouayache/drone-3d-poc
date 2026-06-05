@@ -34,13 +34,14 @@ function drone(id: string, label: string, color: string, path: ReturnType<typeof
 }
 
 export function createScenario(terrain: TerrainModel): SimulationState {
+  const noFlyCenterY = terrain.getElevation(140, -80) + 260;
   const noFlyZone: NoFlyZone = {
     id: "NFZ-A",
     centerX: 140,
     centerZ: -80,
     radius: 360,
-    minY: 980,
-    maxY: 1510,
+    minY: noFlyCenterY - 160,
+    maxY: noFlyCenterY + 180,
   };
   const observerX = -1080;
   const observerZ = -820;
