@@ -1,0 +1,83 @@
+import { useRef } from "react";
+import { useCesiumSimulation } from "./useCesiumSimulation";
+
+function formatMeters(value: number) {
+  return `${Math.round(value)}m`;
+}
+
+function formatSpeed(value: number) {
+  return `${Math.round(value)}m/s`;
+}
+
+export function CesiumC2App() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const {
+    snapshot,
+    terrain,
+    paused,
+    showLos,
+    showTrails,
+    setPaused,
+    setShowLos,
+    setShowTrails,
+    reset,
+  } = useCesiumSimulation({ containerRef });
+
+  return (
+    <main className="app-shell">
+      <div ref={containerRef} className="cesium-root" />
+      <section className="hud hud-left">
+        <header className="mission-card">
+          <p>HARMATTAN C2 / CESIUM 3D TILES</p>
+          <h1>Mountain Desert Airspace Monitor</h1>
+          <span>Local 3D Tiles terrain + deterministic ENU simulation</span>
+        </header>
+        <div className="panel">
+          <div className="panel-title">Track File</div>
+          <div className="track-header">
+            <span>CALLSIGN</span>
+            <span>SPD</span>
+            <span>MSL</span>
+            <span>AGL</span>
+            <span>NFZ</span>
+            <span>LOS</span>
+          </div>
+          {snapshot.drones.map((drone) => {
+            const terrainY = terrain.getElevation(drone.position.x, drone.position.z);
+            const speed = Math.hypot(drone.velocity.x, drone.velocity.z);
+            return (
+              <div className="track-row" key={drone.id}>
+                <span><i style={{ background: drone.color }} />{drone.label}</span>
+                <span>{formatSpeed(speed)}</span>
+                <span>{formatMeters(drone.position.y)}</span>
+                <span>{formatMeters(drone.position.y - terrainY)}</span>
+                <span className={drone.breach ? "bad" : "ok"}>{drone.breach ? "VIOL" : "CLR"}</span>
+                <span className={drone.losClear ? "ok" : "warn"}>{drone.losClear ? "CLR" : "BLK"}</span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      <section className="hud hud-right">
+        <div className="panel status-panel">
+          <div className="panel-title">Simulation</div>
+          <div><span>TIME</span><b>T+{snapshot.timeSeconds.toFixed(1)}s</b></div>
+          <div><span>NFZ</span><b>{snapshot.noFlyZone.id}</b></div>
+          <div><span>RENDERER</span><b>CESIUM</b></div>
+          <div><span>TILES</span><b>LOCAL</b></div>
+        </div>
+        <div className="controls">
+          <button onClick={() => setPaused(!paused)}>{paused ? "RESUME" : "PAUSE"}</button>
+          <button onClick={reset}>RESET</button>
+          <button onClick={() => setShowLos(!showLos)}>{showLos ? "HIDE LOS" : "SHOW LOS"}</button>
+          <button onClick={() => setShowTrails(!showTrails)}>{showTrails ? "HIDE TRAILS" : "SHOW TRAILS"}</button>
+        </div>
+      </section>
+      <section className="event-strip">
+        {snapshot.drones.some((drone) => drone.breach)
+          ? `NFZ VIOLATION: ${snapshot.drones.filter((drone) => drone.breach).map((drone) => drone.label).join(", ")}`
+          : "NO ACTIVE NFZ VIOLATION / LOS CHECKS AT 5HZ / TELEMETRY SNAPSHOT AT 10HZ"}
+      </section>
+    </main>
+  );
+}

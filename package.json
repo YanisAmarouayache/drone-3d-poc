@@ -1,32 +1,27 @@
 {
-  "name": "harmattan-drone-3d-sim",
+  "name": "harmattan-cesium-c2-sim",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.config.mjs",
     "build": "tsc -b && vite build --config vite.config.mjs",
     "preview": "vite preview --config vite.config.mjs",
     "test": "vitest run --config vitest.config.mjs",
-    "test:watch": "vitest --config vitest.config.mjs"
+    "test:watch": "vitest --config vitest.config.mjs",
+    "generate:tiles": "node scripts/generate-local-tiles.mjs"
   },
   "dependencies": {
-    "@react-three/drei": "^10.0.7",
-    "@react-three/fiber": "^9.0.4",
-    "lucide-react": "^0.468.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "cesium": "^1.123.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "three": "^0.171.0"
+    "vite": "^6.0.3"
   },
   "devDependencies": {
-    "@testing-library/react": "^16.1.0",
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.2",
-    "@types/three": "^0.171.0",
-    "@vitejs/plugin-react": "^4.3.4",
-    "jsdom": "^25.0.1",
     "typescript": "^5.7.2",
-    "vite": "^6.0.3",
     "vitest": "^2.1.8"
   }
 }

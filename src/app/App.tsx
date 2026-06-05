@@ -1,10 +1,5 @@
-import { AppProviders } from "./AppProviders";
-import { SimulationCanvas } from "../features/scene/scene/SimulationCanvas";
+import { CesiumC2App } from "../features/cesium-scene/CesiumC2App";
 
 export function App() {
-  return (
-    <AppProviders>
-      <SimulationCanvas />
-    </AppProviders>
-  );
+  return <CesiumC2App />;
 }

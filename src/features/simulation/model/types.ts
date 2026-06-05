@@ -1,16 +1,10 @@
-import type { Vec3 } from "../../../shared/types/geometry";
-
-export type HeightGrid = {
-  size: number;
-  values: Float32Array;
-};
+import type { Vec3 } from "../../../shared/math";
 
 export type TerrainModel = {
   widthMeters: number;
   depthMeters: number;
   minElevation: number;
   maxElevation: number;
-  grid: HeightGrid;
   getElevation: (x: number, z: number) => number;
 };
 
@@ -27,7 +21,6 @@ export type DroneState = {
   desiredAGL: number;
   maxClimbRate: number;
   maxDescentRate: number;
-  waypointRadius: number;
   breach: boolean;
   losClear: boolean;
   trail: Vec3[];
@@ -43,33 +36,13 @@ export type NoFlyZone = {
 };
 
 export type GroundObserver = {
-  id: string;
   position: Vec3;
 };
 
 export type SimulationState = {
   timeSeconds: number;
   drones: DroneState[];
-  noFlyZones: NoFlyZone[];
+  noFlyZone: NoFlyZone;
   observer: GroundObserver;
   lastLosUpdateSeconds: number;
-};
-
-export type DroneTelemetry = {
-  id: string;
-  label: string;
-  color: string;
-  speed: number;
-  msl: number;
-  agl: number;
-  climbRate: number;
-  breach: boolean;
-  losClear: boolean;
-};
-
-export type TelemetrySnapshot = {
-  timeSeconds: number;
-  paused: boolean;
-  drones: DroneTelemetry[];
-  activeBreaches: string[];
 };
