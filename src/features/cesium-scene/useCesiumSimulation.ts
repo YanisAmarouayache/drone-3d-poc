@@ -4,15 +4,21 @@ import {
   Cartesian3,
   Cesium3DTileset,
   Color,
+  ColorGeometryInstanceAttribute,
   ColorMaterialProperty,
   ConstantProperty,
   ConstantPositionProperty,
   CustomDataSource,
-  Entity,
+  CylinderGeometry,
+  CylinderOutlineGeometry,
   HeadingPitchRoll,
+  HeadingPitchRange,
+  GeometryInstance,
   LabelStyle,
   Matrix4,
+  PerInstanceColorAppearance,
   PolylineGlowMaterialProperty,
+  Primitive,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
   Transforms,
@@ -68,13 +74,12 @@ function quaternionForDrone(position: Cartesian3, drone: DroneState) {
   return Transforms.headingPitchRollQuaternion(position, new HeadingPitchRoll(heading, 0, 0));
 }
 
-function nfzRingPositions(centerX: number, centerZ: number, radius: number, y: number) {
-  const positions: Cartesian3[] = [];
-  for (let i = 0; i <= 96; i += 1) {
-    const angle = (i / 96) * Math.PI * 2;
-    positions.push(enuScalarToCartesian(centerX + Math.cos(angle) * radius, centerZ + Math.sin(angle) * radius, y));
-  }
-  return positions;
+function nfzModelMatrix(centerX: number, centerZ: number, centerY: number) {
+  return Matrix4.multiplyByTranslation(
+    enuToFixedFrame,
+    new Cartesian3(centerX, centerZ, centerY),
+    new Matrix4(),
+  );
 }
 
 export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
@@ -141,17 +146,116 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     viewer.dataSources.add(dataSource);
 
     const zone = stateRef.current.noFlyZone;
-    const noFlyZoneEntity = dataSource.entities.add({
+    const noFlyZoneCenterY = (zone.minY + zone.maxY) / 2;
+    const noFlyZoneMatrix = nfzModelMatrix(zone.centerX, zone.centerZ, noFlyZoneCenterY);
+    const noFlyZonePrimitive = viewer.scene.primitives.add(new Primitive({
+      geometryInstances: new GeometryInstance({
+        id: `${zone.id}-volume`,
+        geometry: new CylinderGeometry({
+          length: zone.maxY - zone.minY,
+          topRadius: zone.radius,
+          bottomRadius: zone.radius,
+          slices: 96,
+        }),
+        modelMatrix: noFlyZoneMatrix,
+        attributes: {
+          color: ColorGeometryInstanceAttribute.fromColor(Color.RED.withAlpha(0.28)),
+        },
+      }),
+      appearance: new PerInstanceColorAppearance({
+        translucent: true,
+        closed: true,
+        renderState: {
+          depthTest: { enabled: false },
+          depthMask: false,
+        },
+      }),
+      asynchronous: false,
+    }));
+    const noFlyZoneBreachPrimitive = viewer.scene.primitives.add(new Primitive({
+      geometryInstances: new GeometryInstance({
+        id: `${zone.id}-volume-breach`,
+        geometry: new CylinderGeometry({
+          length: zone.maxY - zone.minY,
+          topRadius: zone.radius,
+          bottomRadius: zone.radius,
+          slices: 96,
+        }),
+        modelMatrix: noFlyZoneMatrix,
+        attributes: {
+          color: ColorGeometryInstanceAttribute.fromColor(Color.YELLOW.withAlpha(0.42)),
+        },
+      }),
+      appearance: new PerInstanceColorAppearance({
+        translucent: true,
+        closed: true,
+        renderState: {
+          depthTest: { enabled: false },
+          depthMask: false,
+        },
+      }),
+      asynchronous: false,
+      show: false,
+    }));
+    const noFlyZoneOutlinePrimitive = viewer.scene.primitives.add(new Primitive({
+      geometryInstances: new GeometryInstance({
+        id: `${zone.id}-outline`,
+        geometry: new CylinderOutlineGeometry({
+          length: zone.maxY - zone.minY,
+          topRadius: zone.radius,
+          bottomRadius: zone.radius,
+          slices: 96,
+          numberOfVerticalLines: 16,
+        }),
+        modelMatrix: noFlyZoneMatrix,
+        attributes: {
+          color: ColorGeometryInstanceAttribute.fromColor(Color.RED.withAlpha(1)),
+        },
+      }),
+      appearance: new PerInstanceColorAppearance({
+        translucent: false,
+        flat: true,
+        renderState: {
+          depthTest: { enabled: false },
+        },
+      }),
+      asynchronous: false,
+    }));
+    const noFlyZoneBreachOutlinePrimitive = viewer.scene.primitives.add(new Primitive({
+      geometryInstances: new GeometryInstance({
+        id: `${zone.id}-outline-breach`,
+        geometry: new CylinderOutlineGeometry({
+          length: zone.maxY - zone.minY,
+          topRadius: zone.radius,
+          bottomRadius: zone.radius,
+          slices: 96,
+          numberOfVerticalLines: 16,
+        }),
+        modelMatrix: noFlyZoneMatrix,
+        attributes: {
+          color: ColorGeometryInstanceAttribute.fromColor(Color.YELLOW),
+        },
+      }),
+      appearance: new PerInstanceColorAppearance({
+        translucent: false,
+        flat: true,
+        renderState: {
+          depthTest: { enabled: false },
+        },
+      }),
+      asynchronous: false,
+      show: false,
+    }));
+    const noFlyZoneLabelEntity = dataSource.entities.add({
       id: zone.id,
       name: "NFZ-A",
-      position: enuScalarToCartesian(zone.centerX, zone.centerZ, (zone.minY + zone.maxY) / 2),
-      cylinder: {
-        length: zone.maxY - zone.minY,
-        topRadius: zone.radius,
-        bottomRadius: zone.radius,
-        material: Color.RED.withAlpha(0.18),
-        outline: true,
-        outlineColor: Color.RED.withAlpha(1),
+      position: enuScalarToCartesian(zone.centerX, zone.centerZ, zone.maxY + 90),
+      point: {
+        pixelSize: 12,
+        color: Color.RED,
+        outlineColor: Color.WHITE,
+        outlineWidth: 2,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
       label: {
         text: "NFZ-A / CYLINDER",
@@ -161,40 +265,9 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
         outlineWidth: 2,
         style: LabelStyle.FILL_AND_OUTLINE,
         pixelOffset: new Cartesian2(0, -40),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
     });
-    const noFlyZoneRingEntities: Entity[] = [];
-    for (const [id, y, width] of [
-      ["floor", zone.minY, 4],
-      ["ceiling", zone.maxY, 4],
-      ["mid", (zone.minY + zone.maxY) / 2, 2],
-    ] as const) {
-      noFlyZoneRingEntities.push(dataSource.entities.add({
-        id: `${zone.id}-${id}-ring`,
-        polyline: {
-          positions: nfzRingPositions(zone.centerX, zone.centerZ, zone.radius, y),
-          width,
-          material: new PolylineGlowMaterialProperty({
-            glowPower: 0.22,
-            color: Color.RED.withAlpha(0.95),
-          }),
-        },
-      }));
-    }
-    const noFlyZoneEdgeEntities: Entity[] = [];
-    for (let index = 0; index < 8; index += 1) {
-      const angle = (index / 8) * Math.PI * 2;
-      const x = zone.centerX + Math.cos(angle) * zone.radius;
-      const z = zone.centerZ + Math.sin(angle) * zone.radius;
-      noFlyZoneEdgeEntities.push(dataSource.entities.add({
-        id: `${zone.id}-edge-${index}`,
-        polyline: {
-          positions: [enuScalarToCartesian(x, z, zone.minY), enuScalarToCartesian(x, z, zone.maxY)],
-          width: 2,
-          material: new ColorMaterialProperty(Color.RED.withAlpha(0.8)),
-        },
-      }));
-    }
 
     const observerPosition = enuToCartesian(stateRef.current.observer.position);
     dataSource.entities.add({
@@ -243,18 +316,11 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
       ]),
     );
 
-    viewer.camera.setView({
-      destination: Matrix4.multiplyByPoint(
-        enuToFixedFrame,
-        new Cartesian3(1450, -2100, 1850),
-        new Cartesian3(),
-      ),
-      orientation: {
-        heading: CesiumMath.toRadians(35),
-        pitch: CesiumMath.toRadians(-38),
-        roll: 0,
-      },
-    });
+    viewer.camera.lookAt(
+      enuScalarToCartesian(zone.centerX, zone.centerZ, (zone.minY + zone.maxY) / 2),
+      new HeadingPitchRange(CesiumMath.toRadians(42), CesiumMath.toRadians(-34), 2600),
+    );
+    viewer.camera.lookAtTransform(Matrix4.IDENTITY);
 
     let lastFrame = performance.now();
     let lastSnapshot = 0;
@@ -293,32 +359,16 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
       }
 
       const activeBreach = stateRef.current.drones.some((drone) => drone.breach);
-      if (noFlyZoneEntity.cylinder) {
-        noFlyZoneEntity.cylinder.material = new ColorMaterialProperty(
-          activeBreach ? Color.YELLOW.withAlpha(0.46) : Color.RED.withAlpha(0.18),
-        );
-        noFlyZoneEntity.cylinder.outlineColor = new ConstantProperty(
-          activeBreach ? Color.YELLOW.withAlpha(1) : Color.RED.withAlpha(1),
-        );
+      noFlyZonePrimitive.show = !activeBreach;
+      noFlyZoneOutlinePrimitive.show = !activeBreach;
+      noFlyZoneBreachPrimitive.show = activeBreach;
+      noFlyZoneBreachOutlinePrimitive.show = activeBreach;
+      if (noFlyZoneLabelEntity.label) {
+        noFlyZoneLabelEntity.label.text = new ConstantProperty(activeBreach ? "NFZ-A / ACTIVE BREACH" : "NFZ-A / CYLINDER");
+        noFlyZoneLabelEntity.label.fillColor = new ConstantProperty(activeBreach ? Color.YELLOW : Color.RED);
       }
-      if (noFlyZoneEntity.label) {
-        noFlyZoneEntity.label.text = new ConstantProperty(activeBreach ? "NFZ-A / ACTIVE BREACH" : "NFZ-A / CYLINDER");
-        noFlyZoneEntity.label.fillColor = new ConstantProperty(activeBreach ? Color.YELLOW : Color.RED);
-      }
-      for (const ring of noFlyZoneRingEntities) {
-        if (ring.polyline) {
-          ring.polyline.width = new ConstantProperty(activeBreach ? 7 : 4);
-          ring.polyline.material = new PolylineGlowMaterialProperty({
-            glowPower: activeBreach ? 0.38 : 0.22,
-            color: activeBreach ? Color.YELLOW.withAlpha(1) : Color.RED.withAlpha(0.95),
-          });
-        }
-      }
-      for (const edge of noFlyZoneEdgeEntities) {
-        if (edge.polyline) {
-          edge.polyline.width = new ConstantProperty(activeBreach ? 4 : 2);
-          edge.polyline.material = new ColorMaterialProperty(activeBreach ? Color.YELLOW.withAlpha(1) : Color.RED.withAlpha(0.8));
-        }
+      if (noFlyZoneLabelEntity.point) {
+        noFlyZoneLabelEntity.point.color = new ConstantProperty(activeBreach ? Color.YELLOW : Color.RED);
       }
 
       if (now - lastSnapshot > 100) {
