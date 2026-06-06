@@ -123,7 +123,7 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     viewer.scene.backgroundColor = Color.fromCssColorString("#05080d");
     viewer.scene.fog.enabled = true;
     viewer.scene.fog.density = 0.00042;
-    viewer.scene.highDynamicRange = true;
+    viewer.scene.highDynamicRange = false;
     Cesium3DTileset.fromUrl(`${import.meta.env.BASE_URL}tilesets/desert-local/tileset.json`)
       .then((tileset) => {
         if (!viewer.isDestroyed()) {
