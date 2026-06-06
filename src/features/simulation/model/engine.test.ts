@@ -57,6 +57,19 @@ describe("stepSimulation", () => {
     );
   });
 
+  it("creates the required three drones by default", () => {
+    const terrain = createTerrainModel();
+    const state = createScenario(terrain);
+    expect(state.drones).toHaveLength(3);
+  });
+
+  it("can create additional drones for performance testing", () => {
+    const terrain = createTerrainModel();
+    const state = createScenario(terrain, 12);
+    expect(state.drones).toHaveLength(12);
+    expect(new Set(state.drones.map((drone) => drone.id)).size).toBe(12);
+  });
+
   it("clamps frame dt to avoid spiral-of-death after long pauses", () => {
     const terrain = createTerrainModel();
     const state = createScenario(terrain);

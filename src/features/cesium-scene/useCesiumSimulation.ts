@@ -32,7 +32,7 @@ import {
 } from "cesium";
 import { createTerrainModel } from "../terrain/model/proceduralTerrain";
 import { stepSimulation } from "../simulation/model/engine";
-import { createScenario } from "../simulation/model/scenario";
+import { createScenario, DEFAULT_DRONE_COUNT } from "../simulation/model/scenario";
 import type { DroneState, SimulationState } from "../simulation/model/types";
 import {
   enuScalarToCartesian,
@@ -82,6 +82,7 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
   const [showTrails, setShowTrails] = useState(true);
   const [fps, setFps] = useState(0);
   const [tilesetError, setTilesetError] = useState<string | null>(null);
+  const [droneCount, setDroneCount] = useState(DEFAULT_DRONE_COUNT);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -97,6 +98,9 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
 
   useEffect(() => {
     if (!containerRef.current || viewerRef.current) return;
+    let disposed = false;
+    stateRef.current = createScenario(terrainRef.current, droneCount);
+    setSnapshot(stateRef.current);
 
     const viewer = new Viewer(containerRef.current, {
       animation: false,
@@ -126,12 +130,13 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     viewer.scene.highDynamicRange = true;
     Cesium3DTileset.fromUrl(`${import.meta.env.BASE_URL}tilesets/desert-local/tileset.json`)
       .then((tileset) => {
-        if (!viewer.isDestroyed()) {
+        if (!disposed && !viewer.isDestroyed()) {
           tileset.modelMatrix = enuToFixedFrame;
           viewer.scene.primitives.add(tileset);
         }
       })
       .catch((error: unknown) => {
+        if (disposed || viewer.isDestroyed()) return;
         const message = error instanceof Error ? error.message : String(error);
         setTilesetError(message);
         console.warn(
@@ -298,12 +303,14 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
 
       const id = drone.id;
       const positionProperty = new CallbackPositionProperty((_time, result) => {
+        if (disposed || viewer.isDestroyed()) return result ?? runtime.positionScratch;
         const latest = findDrone(id);
         if (!latest) return result;
         return enuToCartesian(latest.position, (result as Cartesian3) ?? runtime.positionScratch);
       }, false, ReferenceFrame.FIXED);
 
       const orientationProperty = new CallbackProperty((_time, result) => {
+        if (disposed || viewer.isDestroyed()) return result ?? runtime.quaternionScratch;
         const latest = findDrone(id);
         if (!latest) return result;
         const pos = enuToCartesian(latest.position, runtime.positionScratch);
@@ -320,6 +327,7 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
       }, false);
 
       const colorProperty = new CallbackProperty((_time, result) => {
+        if (disposed || viewer.isDestroyed()) return result ?? runtime.baseColor;
         const latest = findDrone(id);
         const target = (result as Color) ?? new Color();
         if (!latest) {
@@ -418,6 +426,7 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     let framesSinceFpsSample = 0;
 
     const removeTick = viewer.clock.onTick.addEventListener(() => {
+      if (disposed || viewer.isDestroyed()) return;
       const now = performance.now();
       const dt = (now - lastFrame) / 1000;
       lastFrame = now;
@@ -493,16 +502,42 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     }), ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 
     return () => {
-      removeTick();
-      handler.destroy();
-      viewer.destroy();
+      disposed = true;
+      try {
+        removeTick();
+      } catch {
+        // Cesium cleanup should be idempotent during React StrictMode remounts.
+      }
+      try {
+        if (!handler.isDestroyed()) {
+          handler.destroy();
+        }
+      } catch {
+        // Ignore already-destroyed input handlers.
+      }
+      try {
+        if (!viewer.isDestroyed()) {
+          viewer.clock.shouldAnimate = false;
+          viewer.destroy();
+        }
+      } catch {
+        // Avoid crashing React if Cesium already destroyed internals during a remount.
+      }
       viewerRef.current = null;
     };
-  }, [containerRef]);
+  }, [containerRef, droneCount]);
 
   const reset = () => {
-    stateRef.current = createScenario(terrainRef.current);
+    stateRef.current = createScenario(terrainRef.current, droneCount);
     setSnapshot(stateRef.current);
+  };
+
+  const addDrones = (count: number) => {
+    setDroneCount((current) => current + count);
+  };
+
+  const resetDroneCount = () => {
+    setDroneCount(DEFAULT_DRONE_COUNT);
   };
 
   return {
@@ -512,10 +547,13 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     showTrails,
     fps,
     tilesetError,
+    droneCount,
     setPaused,
     setShowLos,
     setShowTrails,
     reset,
+    addDrones,
+    resetDroneCount,
     terrain: terrainRef.current,
   };
 }

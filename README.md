@@ -243,8 +243,11 @@ LOS runs at 5 Hz; the cached result is reused between updates.
 | FPS | rolling 0.5s average |
 | TILES | `LOCAL` / `MISSING` (set when tileset.json fails to load) |
 
-Controls: `PAUSE` / `RESUME`, `RESET`, `SHOW/HIDE LOS`, `SHOW/HIDE TRAILS`.
-Double-click the canvas to fly the camera to a wide overview.
+Controls: `PAUSE` / `RESUME`, `RESET`, `SHOW/HIDE LOS`, `SHOW/HIDE TRAILS`,
+`+5 DRONES`, `+20 DRONES`, and `RESET COUNT`. The drone count controls recreate
+the scenario with additional offset routes so FPS and rendering behavior can be
+checked interactively. Double-click the canvas to fly the camera to a wide
+overview.
 
 ## Cesium Notes
 

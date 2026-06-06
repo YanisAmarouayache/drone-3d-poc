@@ -24,10 +24,13 @@ export function CesiumC2App() {
     showTrails,
     fps,
     tilesetError,
+    droneCount,
     setPaused,
     setShowLos,
     setShowTrails,
     reset,
+    addDrones,
+    resetDroneCount,
   } = useCesiumSimulation({ containerRef });
 
   return (
@@ -72,6 +75,7 @@ export function CesiumC2App() {
           <div className="panel-title">Simulation</div>
           <div><span>TIME</span><b>T+{snapshot.timeSeconds.toFixed(1)}s</b></div>
           <div><span>FPS</span><b>{formatFps(fps)}</b></div>
+          <div><span>DRONES</span><b>{droneCount}</b></div>
           <div><span>NFZ</span><b>{snapshot.noFlyZone.id}</b></div>
           <div><span>RENDERER</span><b>CESIUM</b></div>
           <div><span>TILES</span><b>{tilesetError ? "MISSING" : "LOCAL"}</b></div>
@@ -81,6 +85,9 @@ export function CesiumC2App() {
           <button onClick={reset}>RESET</button>
           <button onClick={() => setShowLos(!showLos)}>{showLos ? "HIDE LOS" : "SHOW LOS"}</button>
           <button onClick={() => setShowTrails(!showTrails)}>{showTrails ? "HIDE TRAILS" : "SHOW TRAILS"}</button>
+          <button onClick={() => addDrones(5)}>+5 DRONES</button>
+          <button onClick={() => addDrones(20)}>+20 DRONES</button>
+          <button onClick={resetDroneCount}>RESET COUNT</button>
         </div>
       </section>
       <section className="event-strip">

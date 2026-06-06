@@ -8,6 +8,9 @@ const defaults = {
   maxDescentRate: 75,
 };
 
+export const DEFAULT_DRONE_COUNT = 3;
+const droneColors = ["#f59e0b", "#38bdf8", "#a78bfa", "#22c55e", "#fb7185", "#eab308", "#60a5fa", "#f97316"];
+
 function point(x: number, z: number, terrain: TerrainModel, agl = defaults.desiredAGL) {
   return { x, y: terrain.getElevation(x, z) + agl, z };
 }
@@ -36,7 +39,11 @@ function drone(id: string, label: string, color: string, path: ReturnType<typeof
   };
 }
 
-export function createScenario(terrain: TerrainModel): SimulationState {
+function offsetPath(path: ReturnType<typeof point>[], terrain: TerrainModel, offsetX: number, offsetZ: number, agl: number) {
+  return path.map((waypoint) => point(waypoint.x + offsetX, waypoint.z + offsetZ, terrain, agl));
+}
+
+export function createScenario(terrain: TerrainModel, droneCount = DEFAULT_DRONE_COUNT): SimulationState {
   const noFlyCenterY = terrain.getElevation(140, -80) + 260;
   const noFlyZone: NoFlyZone = {
     id: "NFZ-A",
@@ -48,6 +55,56 @@ export function createScenario(terrain: TerrainModel): SimulationState {
   };
   const observerX = -1080;
   const observerZ = -820;
+  const falconPath = [
+    point(-1040, -240, terrain, 260),
+    point(-360, -120, terrain, 260),
+    point(130, -80, terrain, 260),
+    point(740, 160, terrain, 260),
+    point(1120, 520, terrain, 260),
+    point(-1040, -240, terrain, 260),
+  ];
+  const ridgePath = [
+    point(-1180, 720, terrain, 220),
+    point(-680, 420, terrain, 220),
+    point(-120, 620, terrain, 220),
+    point(540, 820, terrain, 220),
+    point(1040, 500, terrain, 220),
+    point(-1180, 720, terrain, 220),
+  ];
+  const scoutPath = [
+    point(-940, -1080, terrain, 210),
+    point(-520, -600, terrain, 210),
+    point(80, -820, terrain, 210),
+    point(720, -540, terrain, 210),
+    point(1160, -980, terrain, 210),
+    point(-940, -1080, terrain, 210),
+  ];
+  const baseDrones = [
+    drone("falcon-1", "FALCON-1", droneColors[0], falconPath, { desiredAGL: 260, maxSpeed: 135, acceleration: 105, maxClimbRate: 105, maxDescentRate: 82 }),
+    drone("ridge-2", "RIDGE-2", droneColors[1], ridgePath, { desiredAGL: 220, maxSpeed: 88, acceleration: 70, maxClimbRate: 95, maxDescentRate: 70 }),
+    drone("scout-3", "SCOUT-3", droneColors[2], scoutPath, { desiredAGL: 210, maxSpeed: 105, acceleration: 88, maxClimbRate: 90, maxDescentRate: 70 }),
+  ];
+  const requestedDroneCount = Math.max(DEFAULT_DRONE_COUNT, Math.floor(droneCount));
+  const extraDrones = Array.from({ length: requestedDroneCount - DEFAULT_DRONE_COUNT }, (_, index) => {
+    const template = baseDrones[index % baseDrones.length];
+    const wave = Math.floor(index / baseDrones.length) + 1;
+    const offsetX = (index % 3 - 1) * 190 + wave * 60;
+    const offsetZ = wave * 220 + (index % 2 === 0 ? 130 : -130);
+    const numericId = index + 4;
+    return drone(
+      `drone-${numericId}`,
+      `DRONE-${numericId}`,
+      droneColors[numericId % droneColors.length],
+      offsetPath(template.path, terrain, offsetX, offsetZ, template.desiredAGL + wave * 16),
+      {
+        acceleration: template.acceleration * 0.92,
+        desiredAGL: template.desiredAGL + wave * 16,
+        maxClimbRate: template.maxClimbRate,
+        maxDescentRate: template.maxDescentRate,
+        maxSpeed: template.maxSpeed * 0.9,
+      },
+    );
+  });
 
   return {
     timeSeconds: 0,
@@ -61,31 +118,6 @@ export function createScenario(terrain: TerrainModel): SimulationState {
       },
     },
     lastLosUpdateSeconds: -Infinity,
-    drones: [
-      drone("falcon-1", "FALCON-1", "#f59e0b", [
-        point(-1040, -240, terrain, 260),
-        point(-360, -120, terrain, 260),
-        point(130, -80, terrain, 260),
-        point(740, 160, terrain, 260),
-        point(1120, 520, terrain, 260),
-        point(-1040, -240, terrain, 260),
-      ], { desiredAGL: 260, maxSpeed: 135, acceleration: 105, maxClimbRate: 105, maxDescentRate: 82 }),
-      drone("ridge-2", "RIDGE-2", "#38bdf8", [
-        point(-1180, 720, terrain, 220),
-        point(-680, 420, terrain, 220),
-        point(-120, 620, terrain, 220),
-        point(540, 820, terrain, 220),
-        point(1040, 500, terrain, 220),
-        point(-1180, 720, terrain, 220),
-      ], { desiredAGL: 220, maxSpeed: 88, acceleration: 70, maxClimbRate: 95, maxDescentRate: 70 }),
-      drone("scout-3", "SCOUT-3", "#a78bfa", [
-        point(-940, -1080, terrain, 210),
-        point(-520, -600, terrain, 210),
-        point(80, -820, terrain, 210),
-        point(720, -540, terrain, 210),
-        point(1160, -980, terrain, 210),
-        point(-940, -1080, terrain, 210),
-      ], { desiredAGL: 210, maxSpeed: 105, acceleration: 88, maxClimbRate: 90, maxDescentRate: 70 }),
-    ],
+    drones: [...baseDrones, ...extraDrones],
   };
 }
