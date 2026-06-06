@@ -124,7 +124,7 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     viewer.scene.fog.enabled = true;
     viewer.scene.fog.density = 0.00042;
     viewer.scene.highDynamicRange = true;
-    Cesium3DTileset.fromUrl("/tilesets/desert-local/tileset.json")
+    Cesium3DTileset.fromUrl(`${import.meta.env.BASE_URL}tilesets/desert-local/tileset.json`)
       .then((tileset) => {
         if (!viewer.isDestroyed()) {
           tileset.modelMatrix = enuToFixedFrame;

@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
+const githubPagesBase = "/drone-3d-poc/";
+const base = process.env.GITHUB_PAGES === "true" ? githubPagesBase : "/";
 
 function cesiumStaticAssets() {
   return {
@@ -23,8 +25,9 @@ function cesiumStaticAssets() {
 }
 
 export default defineConfig({
+  base,
   define: {
-    CESIUM_BASE_URL: JSON.stringify("/cesium"),
+    CESIUM_BASE_URL: JSON.stringify(`${base}cesium`),
   },
   plugins: [react(), cesiumStaticAssets()],
 });
