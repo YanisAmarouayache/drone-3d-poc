@@ -110,7 +110,7 @@ This keeps the same contract:
 - the demo remains offline and does not depend on runtime terrain APIs.
 
 For this V1, procedural terrain is intentionally used because it is deterministic,
-small, fast to generate, and reliable for a live technical interview. A production
+small, fast to generate, and reliable for a live technical demo. A production
 version could swap in real DEM data from Grand Canyon or Wadi Rum while preserving
 the current simulation architecture.
 
