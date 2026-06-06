@@ -1,86 +1,36 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
+import ts from "typescript";
 
 const outDir = join(process.cwd(), "public", "tilesets", "desert-local");
-const terrainConfig = {
-  seed: 42,
-  widthMeters: 3600,
-  depthMeters: 3600,
-  minElevation: 690,
-  maxElevation: 1360,
-  segments: 160,
-};
+const tempDir = join(process.cwd(), ".tmp");
+const terrainCorePath = resolve(process.cwd(), "src", "features", "terrain", "model", "terrainCore.ts");
+const terrainCoreModulePath = join(tempDir, "terrainCore.generated.mjs");
 
-function clamp(value, min, max) {
-  return Math.min(Math.max(value, min), max);
+function loadTerrainCore() {
+  mkdirSync(tempDir, { recursive: true });
+  const source = readFileSync(terrainCorePath, "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ES2022,
+      target: ts.ScriptTarget.ES2021,
+      sourceMap: false,
+      removeComments: true,
+    },
+  });
+  writeFileSync(terrainCoreModulePath, compiled.outputText);
+  return import(pathToFileURL(terrainCoreModulePath).href + `?t=${Date.now()}`);
 }
 
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
-function seededNoise(x, z, seed) {
-  const value = Math.sin(x * 12.9898 + z * 78.233 + seed * 37.719) * 43758.5453;
-  return value - Math.floor(value);
-}
-
-function smoothNoise(x, z, seed) {
-  const x0 = Math.floor(x);
-  const z0 = Math.floor(z);
-  const tx = x - x0;
-  const tz = z - z0;
-  const fx = tx * tx * (3 - 2 * tx);
-  const fz = tz * tz * (3 - 2 * tz);
-  return lerp(
-    lerp(seededNoise(x0, z0, seed), seededNoise(x0 + 1, z0, seed), fx),
-    lerp(seededNoise(x0, z0 + 1, seed), seededNoise(x0 + 1, z0 + 1, seed), fx),
-    fz,
-  );
-}
-
-function fractalNoise(x, z, seed) {
-  let total = 0;
-  let amp = 1;
-  let freq = 1;
-  let norm = 0;
-  for (let octave = 0; octave < 6; octave += 1) {
-    total += smoothNoise(x * freq, z * freq, seed + octave * 19) * amp;
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2;
-  }
-  return total / norm;
-}
-
-function ridgeNoise(x, z, seed) {
-  return 1 - Math.abs(fractalNoise(x, z, seed) * 2 - 1);
-}
-
-function smoothstep(edge0, edge1, value) {
-  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
-}
-
-function elevationAt(x, z) {
-  const nx = x / terrainConfig.widthMeters;
-  const nz = z / terrainConfig.depthMeters;
-  const broad = fractalNoise(nx * 3.1 + 8, nz * 3.1 - 3, terrainConfig.seed);
-  const ridge = Math.pow(ridgeNoise(nx * 7.2 + 2, nz * 7.2 - 5, terrainConfig.seed + 17), 2.1);
-  const mesa = Math.pow(smoothstep(0.48, 0.72, broad), 1.45);
-  const canyonPath = nx * 5.2 + Math.sin(nz * 8.2) * 0.5 + Math.sin(nz * 18) * 0.12;
-  const canyon = Math.exp(-canyonPath * canyonPath) * 0.5;
-  const occluder = Math.exp(-Math.pow(nx * 7 + 0.55, 2) - Math.pow(nz * 7 + 1.65, 2)) * 0.36;
-  const terraces = Math.floor((broad * 0.65 + ridge * 0.35) * 11) / 11;
-  const height01 = clamp(broad * 0.22 + ridge * 0.24 + mesa * 0.45 + terraces * 0.1 + occluder - canyon, 0, 1);
-  return terrainConfig.minElevation + height01 * (terrainConfig.maxElevation - terrainConfig.minElevation);
-}
+const { clamp, getProceduralElevation, lerp, terrainConfig } = await loadTerrainCore();
 
 function colorFor(elevation, slope) {
   const t = clamp((elevation - terrainConfig.minElevation) / (terrainConfig.maxElevation - terrainConfig.minElevation), 0, 1);
   const valley = [0.46, 0.34, 0.22, 1];
   const cliff = [0.2, 0.16, 0.13, 1];
   const highlight = [0.72, 0.59, 0.38, 1];
-  const mix = (a, b, m) => a.map((value, index) => lerp(value, b[index], m));
+  const mix = (a, b, amount) => a.map((value, index) => lerp(value, b[index], amount));
   return mix(mix(valley, cliff, slope * 0.85), highlight, Math.max(0, t - 0.55) * 0.35);
 }
 
@@ -95,7 +45,8 @@ function padJson(buffer) {
 }
 
 function createGlb() {
-  const size = terrainConfig.segments + 1;
+  const segments = terrainConfig.tileSegments;
+  const size = segments + 1;
   const positions = [];
   const normals = [];
   const colors = [];
@@ -103,14 +54,14 @@ function createGlb() {
   const heights = new Float32Array(size * size);
   const halfW = terrainConfig.widthMeters / 2;
   const halfD = terrainConfig.depthMeters / 2;
-  const cellX = terrainConfig.widthMeters / terrainConfig.segments;
-  const cellZ = terrainConfig.depthMeters / terrainConfig.segments;
+  const cellX = terrainConfig.widthMeters / segments;
+  const cellZ = terrainConfig.depthMeters / segments;
 
   for (let z = 0; z < size; z += 1) {
     for (let x = 0; x < size; x += 1) {
       const east = (x / (size - 1)) * terrainConfig.widthMeters - halfW;
       const north = (z / (size - 1)) * terrainConfig.depthMeters - halfD;
-      heights[z * size + x] = elevationAt(east, north);
+      heights[z * size + x] = getProceduralElevation(east, north);
     }
   }
 
@@ -125,6 +76,7 @@ function createGlb() {
       const upNeighbor = heights[Math.min(size - 1, z + 1) * size + x];
       const slope = clamp(Math.hypot(right - left, upNeighbor - down) / 90, 0, 1);
       positions.push(east, up, -north);
+
       const normalX = -(right - left) / (2 * cellX);
       const normalY = 1;
       const normalZ = (upNeighbor - down) / (2 * cellZ);
@@ -160,17 +112,7 @@ function createGlb() {
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
-    meshes: [
-      {
-        primitives: [
-          {
-            attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 },
-            indices: 3,
-            material: 0,
-          },
-        ],
-      },
-    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 }, indices: 3, material: 0 }] }],
     materials: [
       {
         doubleSided: true,
@@ -220,7 +162,7 @@ writeFileSync(
       geometricError: 250,
       root: {
         boundingVolume: {
-          box: [0, 0, 1025, 1800, 0, 0, 0, 1800, 0, 0, 0, 420],
+          box: [0, 0, 1025, terrainConfig.widthMeters / 2, 0, 0, 0, terrainConfig.depthMeters / 2, 0, 0, 0, (terrainConfig.maxElevation - terrainConfig.minElevation) / 2 + 85],
         },
         geometricError: 0,
         refine: "ADD",
@@ -232,4 +174,4 @@ writeFileSync(
   ),
 );
 
-console.log("Generated local 3D Tiles terrain in public/tilesets/desert-local");
+console.log("Generated local 3D Tiles terrain from shared terrainCore.ts");
