@@ -108,7 +108,7 @@ function createGlb() {
     indices: posBuffer.length + normalBuffer.length + colorBuffer.length,
   };
   const gltf = {
-    asset: { version: "2.0", generator: "harmattan-local-tiles" },
+    asset: { version: "2.0", generator: "drone-local-tiles" },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],

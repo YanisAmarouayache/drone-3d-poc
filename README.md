@@ -1,6 +1,6 @@
-# Harmattan AI Drone 3D Simulation
+# Drone 3D Simulation
 
-Cesium-based C2 airspace simulation for the Harmattan AI technical challenge.
+Cesium-based C2 airspace simulation for a technical drone challenge.
 
 ## Architecture at a Glance
 
@@ -65,6 +65,54 @@ public/                         # populated by the Cesium copy plugin + tile gen
     tileset.json
     terrain.glb
 ```
+
+## Terrain Data Strategy
+
+The current demo uses a deterministic procedural terrain. `terrain.glb` is not
+downloaded from Cesium ion or Google Maps; it is generated locally:
+
+```txt
+terrainCore.ts
+  -> getProceduralElevation(x, z)
+  -> scripts/generate-local-tiles.mjs
+  -> public/tilesets/desert-local/terrain.glb
+```
+
+The important architectural constraint is that the simulation engine owns terrain
+queries through a simple interface:
+
+```ts
+terrain.getElevation(x, z)
+```
+
+Cesium renders a mesh generated from the same terrain source, but Cesium is not
+queried by the engine for AGL or LOS.
+
+### Using Real DEM Data
+
+Real terrain data can be used later without changing the simulation engine. The
+procedural terrain provider would be replaced by a DEM-backed provider:
+
+```txt
+NASA SRTM / NASADEM, Copernicus DEM, or OpenTopography
+  -> crop Grand Canyon / Wadi Rum area
+  -> reproject lat/lon DEM into local ENU coordinates
+  -> build a height grid
+  -> terrain.getElevation(x, z) reads the grid
+  -> generate terrain.glb from the same grid
+```
+
+This keeps the same contract:
+
+- the engine still calls `getElevation(x, z)`;
+- AGL, LOS, and NFZ debug use the DEM grid;
+- Cesium only renders the generated local 3D Tiles;
+- the demo remains offline and does not depend on runtime terrain APIs.
+
+For this V1, procedural terrain is intentionally used because it is deterministic,
+small, fast to generate, and reliable for a live technical interview. A production
+version could swap in real DEM data from Grand Canyon or Wadi Rum while preserving
+the current simulation architecture.
 
 ## Simulation Model
 

@@ -1,4 +1,4 @@
-# V1 Serious Delivery Plan - Harmattan AI Drone 3D Simulation
+# V1 Serious Delivery Plan - Drone 3D Simulation
 
 ## Objective
 
@@ -423,4 +423,3 @@ V1 is complete when:
 - HUD updates without hurting rendering;
 - pure simulation functions have focused unit tests;
 - README explains architecture, trade-offs, and demo controls.
-

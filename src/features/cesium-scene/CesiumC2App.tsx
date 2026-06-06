@@ -35,7 +35,7 @@ export function CesiumC2App() {
       <div ref={containerRef} className="cesium-root" />
       <section className="hud hud-left">
         <header className="mission-card">
-          <p>HARMATTAN C2 / CESIUM 3D TILES</p>
+          <p>DRONE C2 / CESIUM 3D TILES</p>
           <h1>Mountain Desert Airspace Monitor</h1>
           <span>Local 3D Tiles terrain + deterministic ENU simulation</span>
         </header>

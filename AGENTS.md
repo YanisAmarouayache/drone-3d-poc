@@ -1,8 +1,8 @@
-# Harmattan AI Drone 3D Simulation - Agent Guide
+# AI Drone 3D Simulation - Agent Guide
 
 ## Mission
 
-Build a fast, reliable web-based demo for the Harmattan AI technical assignment:
+Build a fast, reliable web-based demo for a technical assignment:
 
 - Visualize a mountainous desert environment.
 - Simulate 3+ high-speed drones following paths.

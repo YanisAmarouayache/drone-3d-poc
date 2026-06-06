@@ -1,6 +1,6 @@
 # Les 5 principes cles
 
-Ce fichier sert de pense-bete pour guider les choix d'implementation et preparer l'entretien Harmattan AI.
+Ce fichier sert de pense-bete pour guider les choix d'implementation et preparer l'entretien technique.
 
 ## 1. Simulation Engine
 
