@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  CallbackPositionProperty,
+  CallbackProperty,
   Cartesian2,
   Cartesian3,
   Cesium3DTileset,
@@ -7,7 +9,6 @@ import {
   ColorGeometryInstanceAttribute,
   ColorMaterialProperty,
   ConstantProperty,
-  ConstantPositionProperty,
   CustomDataSource,
   CylinderGeometry,
   CylinderOutlineGeometry,
@@ -21,6 +22,8 @@ import {
   Polyline,
   PolylineCollection,
   Primitive,
+  Quaternion,
+  ReferenceFrame,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
   Transforms,
@@ -31,50 +34,28 @@ import { createTerrainModel } from "../terrain/model/proceduralTerrain";
 import { stepSimulation } from "../simulation/model/engine";
 import { createScenario } from "../simulation/model/scenario";
 import type { DroneState, SimulationState } from "../simulation/model/types";
-import { enuScalarToCartesian, enuToCartesian, enuToFixedFrame, localHeadingFromVelocity } from "./cesiumTransforms";
+import {
+  enuScalarToCartesian,
+  enuToCartesian,
+  enuToFixedFrame,
+  enuToLocalCartesian,
+  localHeadingFromVelocity,
+} from "./cesiumTransforms";
 
 type UseCesiumSimulationArgs = {
   containerRef: React.RefObject<HTMLDivElement | null>;
 };
 
-function makeDroneEntity(dataSource: CustomDataSource, drone: DroneState) {
-  const position = enuToCartesian(drone.position);
-  const entity = dataSource.entities.add({
-    id: drone.id,
-    name: drone.label,
-    position,
-    orientation: Transforms.headingPitchRollQuaternion(position, new HeadingPitchRoll(0, 0, 0)),
-    box: {
-      dimensions: new Cartesian3(34, 58, 12),
-      material: Color.fromCssColorString(drone.color).withAlpha(0.92),
-      outline: true,
-      outlineColor: Color.WHITE.withAlpha(0.45),
-    },
-    point: {
-      pixelSize: 8,
-      color: Color.fromCssColorString(drone.color),
-      outlineColor: Color.BLACK,
-      outlineWidth: 2,
-    },
-    label: {
-      text: drone.label,
-      font: "12px monospace",
-      fillColor: Color.WHITE,
-      outlineColor: Color.BLACK,
-      outlineWidth: 3,
-      style: LabelStyle.FILL_AND_OUTLINE,
-      pixelOffset: new Cartesian2(0, -34),
-      showBackground: true,
-      backgroundColor: Color.BLACK.withAlpha(0.45),
-    },
-  });
-  return entity;
-}
+const SNAPSHOT_INTERVAL_MS = 100;
+const FPS_INTERVAL_MS = 500;
+const HPR_SCRATCH = new HeadingPitchRoll(0, 0, 0);
 
-function quaternionForDrone(position: Cartesian3, drone: DroneState) {
-  const heading = localHeadingFromVelocity(drone.velocity);
-  return Transforms.headingPitchRollQuaternion(position, new HeadingPitchRoll(heading, 0, 0));
-}
+type DroneRuntime = {
+  baseColor: Color;
+  positionScratch: Cartesian3;
+  quaternionScratch: Quaternion;
+  trailScratch: Cartesian3[];
+};
 
 function nfzModelMatrix(centerX: number, centerZ: number, centerY: number) {
   return Matrix4.multiplyByTranslation(
@@ -82,10 +63,6 @@ function nfzModelMatrix(centerX: number, centerZ: number, centerY: number) {
     new Cartesian3(centerX, centerZ, centerY),
     new Matrix4(),
   );
-}
-
-function localPolylinePoint(position: { x: number; y: number; z: number }) {
-  return new Cartesian3(position.x, position.z, position.y);
 }
 
 function colorMaterial(color: Color) {
@@ -103,6 +80,8 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
   const [paused, setPaused] = useState(false);
   const [showLos, setShowLos] = useState(true);
   const [showTrails, setShowTrails] = useState(true);
+  const [fps, setFps] = useState(0);
+  const [tilesetError, setTilesetError] = useState<string | null>(null);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -145,12 +124,21 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     viewer.scene.fog.enabled = true;
     viewer.scene.fog.density = 0.00042;
     viewer.scene.highDynamicRange = true;
-    void Cesium3DTileset.fromUrl("/tilesets/desert-local/tileset.json").then((tileset) => {
-      if (!viewer.isDestroyed()) {
-        tileset.modelMatrix = enuToFixedFrame;
-        viewer.scene.primitives.add(tileset);
-      }
-    });
+    Cesium3DTileset.fromUrl("/tilesets/desert-local/tileset.json")
+      .then((tileset) => {
+        if (!viewer.isDestroyed()) {
+          tileset.modelMatrix = enuToFixedFrame;
+          viewer.scene.primitives.add(tileset);
+        }
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        setTilesetError(message);
+        console.warn(
+          "[cesium] failed to load local tileset (did you run `npm run generate:tiles`?):",
+          message,
+        );
+      });
 
     const dataSource = new CustomDataSource("simulation");
     viewer.dataSources.add(dataSource);
@@ -295,21 +283,116 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
       },
     });
 
-    const droneEntities = new Map(stateRef.current.drones.map((drone) => [drone.id, makeDroneEntity(dataSource, drone)]));
+    const droneRuntimes = new Map<string, DroneRuntime>();
+    const findDrone = (id: string): DroneState | undefined =>
+      stateRef.current.drones.find((d) => d.id === id);
+
+    for (const drone of stateRef.current.drones) {
+      const runtime: DroneRuntime = {
+        baseColor: Color.fromCssColorString(drone.color),
+        positionScratch: new Cartesian3(),
+        quaternionScratch: new Quaternion(),
+        trailScratch: [],
+      };
+      droneRuntimes.set(drone.id, runtime);
+
+      const id = drone.id;
+      const positionProperty = new CallbackPositionProperty((_time, result) => {
+        const latest = findDrone(id);
+        if (!latest) return result;
+        return enuToCartesian(latest.position, (result as Cartesian3) ?? runtime.positionScratch);
+      }, false, ReferenceFrame.FIXED);
+
+      const orientationProperty = new CallbackProperty((_time, result) => {
+        const latest = findDrone(id);
+        if (!latest) return result;
+        const pos = enuToCartesian(latest.position, runtime.positionScratch);
+        HPR_SCRATCH.heading = localHeadingFromVelocity(latest.velocity);
+        HPR_SCRATCH.pitch = 0;
+        HPR_SCRATCH.roll = 0;
+        return Transforms.headingPitchRollQuaternion(
+          pos,
+          HPR_SCRATCH,
+          undefined,
+          undefined,
+          (result as Quaternion) ?? runtime.quaternionScratch,
+        );
+      }, false);
+
+      const colorProperty = new CallbackProperty((_time, result) => {
+        const latest = findDrone(id);
+        const target = (result as Color) ?? new Color();
+        if (!latest) {
+          Color.WHITE.clone(target);
+          return target;
+        }
+        if (latest.breach) {
+          Color.RED.clone(target);
+          target.alpha = 1;
+          return target;
+        }
+        runtime.baseColor.clone(target);
+        target.alpha = 0.92;
+        return target;
+      }, false);
+
+      dataSource.entities.add({
+        id: drone.id,
+        name: drone.label,
+        position: positionProperty,
+        orientation: orientationProperty,
+        box: {
+          dimensions: new Cartesian3(34, 58, 12),
+          material: new ColorMaterialProperty(colorProperty),
+          outline: true,
+          outlineColor: Color.WHITE.withAlpha(0.45),
+        },
+        point: {
+          pixelSize: 8,
+          color: Color.fromCssColorString(drone.color),
+          outlineColor: Color.BLACK,
+          outlineWidth: 2,
+        },
+        label: {
+          text: drone.label,
+          font: "12px monospace",
+          fillColor: Color.WHITE,
+          outlineColor: Color.BLACK,
+          outlineWidth: 3,
+          style: LabelStyle.FILL_AND_OUTLINE,
+          pixelOffset: new Cartesian2(0, -34),
+          showBackground: true,
+          backgroundColor: Color.BLACK.withAlpha(0.45),
+        },
+      });
+    }
+
     const trailCollection = viewer.scene.primitives.add(new PolylineCollection({ modelMatrix: enuToFixedFrame }));
     const losCollection = viewer.scene.primitives.add(new PolylineCollection({ modelMatrix: enuToFixedFrame }));
     const trailPolylines = new Map<string, Polyline>();
     const losPolylines = new Map<string, Polyline>();
+    const observerLocalScratch = new Cartesian3();
+
     for (const drone of stateRef.current.drones) {
+      const runtime = droneRuntimes.get(drone.id)!;
+      for (const point of drone.trail) {
+        const cart = new Cartesian3();
+        enuToLocalCartesian(point, cart);
+        runtime.trailScratch.push(cart);
+      }
       trailPolylines.set(drone.id, trailCollection.add({
-        positions: drone.trail.map(localPolylinePoint),
+        positions: runtime.trailScratch.slice(0, drone.trail.length),
         width: 6,
-        material: colorMaterial(Color.fromCssColorString(drone.color).withAlpha(0.95)),
+        material: colorMaterial(runtime.baseColor.withAlpha(0.95, new Color())),
       }));
+      const losStart = new Cartesian3();
+      const losEnd = new Cartesian3();
+      enuToLocalCartesian(stateRef.current.observer.position, losStart);
+      enuToLocalCartesian(drone.position, losEnd);
       losPolylines.set(drone.id, losCollection.add({
-        positions: [localPolylinePoint(stateRef.current.observer.position), localPolylinePoint(drone.position)],
+        positions: [losStart, losEnd],
         width: 2,
-        material: colorMaterial(Color.LIME.withAlpha(0.9)),
+        material: colorMaterial(Color.LIME.withAlpha(0.9, new Color())),
       }));
     }
 
@@ -319,54 +402,85 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     );
     viewer.camera.lookAtTransform(Matrix4.IDENTITY);
 
+    const losMaterialClear = colorMaterial(Color.LIME.withAlpha(0.95, new Color()));
+    const losMaterialBlocked = colorMaterial(Color.RED.withAlpha(0.98, new Color()));
+    const labelTextActive = new ConstantProperty("NFZ-A / ACTIVE BREACH");
+    const labelTextIdle = new ConstantProperty("NFZ-A / CYLINDER");
+    const labelFillActive = new ConstantProperty(Color.YELLOW);
+    const labelFillIdle = new ConstantProperty(Color.RED);
+    const labelPointActive = new ConstantProperty(Color.YELLOW);
+    const labelPointIdle = new ConstantProperty(Color.RED);
+    let lastBreachState: boolean | undefined;
+
     let lastFrame = performance.now();
     let lastSnapshot = 0;
+    let lastFpsSample = lastFrame;
+    let framesSinceFpsSample = 0;
+
     const removeTick = viewer.clock.onTick.addEventListener(() => {
       const now = performance.now();
       const dt = (now - lastFrame) / 1000;
       lastFrame = now;
+      framesSinceFpsSample += 1;
+      if (now - lastFpsSample >= FPS_INTERVAL_MS) {
+        const measured = (framesSinceFpsSample * 1000) / (now - lastFpsSample);
+        setFps(measured);
+        framesSinceFpsSample = 0;
+        lastFpsSample = now;
+      }
       if (!pausedRef.current) {
         stateRef.current = stepSimulation(stateRef.current, terrainRef.current, dt);
       }
 
+      const observerLocal = enuToLocalCartesian(
+        stateRef.current.observer.position,
+        observerLocalScratch,
+      );
+
       for (const drone of stateRef.current.drones) {
-        const entity = droneEntities.get(drone.id);
-        if (!entity) continue;
-        const position = enuToCartesian(drone.position);
-        entity.position = new ConstantPositionProperty(position);
-        entity.orientation = new ConstantProperty(quaternionForDrone(position, drone));
-        if (entity.box) {
-          entity.box.material = new ColorMaterialProperty(
-            drone.breach ? Color.RED.withAlpha(1) : Color.fromCssColorString(drone.color).withAlpha(0.92),
-          );
-        }
+        const runtime = droneRuntimes.get(drone.id);
+        if (!runtime) continue;
+
         const trail = trailPolylines.get(drone.id);
         if (trail) {
           trail.show = showTrailsRef.current;
-          trail.positions = drone.trail.map(localPolylinePoint);
+          while (runtime.trailScratch.length < drone.trail.length) {
+            runtime.trailScratch.push(new Cartesian3());
+          }
+          for (let i = 0; i < drone.trail.length; i += 1) {
+            enuToLocalCartesian(drone.trail[i], runtime.trailScratch[i]);
+          }
+          trail.positions = runtime.trailScratch.slice(0, drone.trail.length);
         }
+
         const los = losPolylines.get(drone.id);
         if (los) {
           los.show = showLosRef.current;
-          los.positions = [localPolylinePoint(stateRef.current.observer.position), localPolylinePoint(drone.position)];
-          los.material = colorMaterial(drone.losClear ? Color.LIME.withAlpha(0.95) : Color.RED.withAlpha(0.98));
+          const positions = los.positions as Cartesian3[];
+          Cartesian3.clone(observerLocal, positions[0]);
+          enuToLocalCartesian(drone.position, positions[1]);
+          los.positions = [positions[0], positions[1]];
+          los.material = drone.losClear ? losMaterialClear : losMaterialBlocked;
         }
       }
 
       const activeBreach = stateRef.current.drones.some((drone) => drone.breach);
-      noFlyZonePrimitive.show = !activeBreach;
-      noFlyZoneOutlinePrimitive.show = !activeBreach;
-      noFlyZoneBreachPrimitive.show = activeBreach;
-      noFlyZoneBreachOutlinePrimitive.show = activeBreach;
-      if (noFlyZoneLabelEntity.label) {
-        noFlyZoneLabelEntity.label.text = new ConstantProperty(activeBreach ? "NFZ-A / ACTIVE BREACH" : "NFZ-A / CYLINDER");
-        noFlyZoneLabelEntity.label.fillColor = new ConstantProperty(activeBreach ? Color.YELLOW : Color.RED);
-      }
-      if (noFlyZoneLabelEntity.point) {
-        noFlyZoneLabelEntity.point.color = new ConstantProperty(activeBreach ? Color.YELLOW : Color.RED);
+      if (activeBreach !== lastBreachState) {
+        lastBreachState = activeBreach;
+        noFlyZonePrimitive.show = !activeBreach;
+        noFlyZoneOutlinePrimitive.show = !activeBreach;
+        noFlyZoneBreachPrimitive.show = activeBreach;
+        noFlyZoneBreachOutlinePrimitive.show = activeBreach;
+        if (noFlyZoneLabelEntity.label) {
+          noFlyZoneLabelEntity.label.text = activeBreach ? labelTextActive : labelTextIdle;
+          noFlyZoneLabelEntity.label.fillColor = activeBreach ? labelFillActive : labelFillIdle;
+        }
+        if (noFlyZoneLabelEntity.point) {
+          noFlyZoneLabelEntity.point.color = activeBreach ? labelPointActive : labelPointIdle;
+        }
       }
 
-      if (now - lastSnapshot > 100) {
+      if (now - lastSnapshot > SNAPSHOT_INTERVAL_MS) {
         lastSnapshot = now;
         setSnapshot({ ...stateRef.current, drones: stateRef.current.drones.map((drone) => ({ ...drone })) });
       }
@@ -396,6 +510,8 @@ export function useCesiumSimulation({ containerRef }: UseCesiumSimulationArgs) {
     paused,
     showLos,
     showTrails,
+    fps,
+    tilesetError,
     setPaused,
     setShowLos,
     setShowTrails,

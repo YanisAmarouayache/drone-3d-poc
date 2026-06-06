@@ -13,6 +13,9 @@ function point(x: number, z: number, terrain: TerrainModel, agl = defaults.desir
 }
 
 function drone(id: string, label: string, color: string, path: ReturnType<typeof point>[], overrides: Partial<DroneState> = {}): DroneState {
+  if (path.length < 2) {
+    throw new Error(`Drone "${id}" path must contain at least 2 waypoints (got ${path.length}).`);
+  }
   return {
     id,
     label,
@@ -48,6 +51,7 @@ export function createScenario(terrain: TerrainModel): SimulationState {
 
   return {
     timeSeconds: 0,
+    accumulatorSeconds: 0,
     noFlyZone,
     observer: {
       position: {

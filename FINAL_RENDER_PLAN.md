@@ -2,7 +2,7 @@
 
 ## Objective
 
-Build the final Harmattan AI drone simulation as a serious React application, not as a monolithic Three.js demo.
+Build the final drone simulation as a serious React application, not as a monolithic Three.js demo.
 
 The final version must preserve the validated technical decisions:
 
@@ -558,4 +558,3 @@ React performance narrative:
 Cesium / 3D Tiles narrative:
 
 > CesiumJS and 3D Tiles are good future render layers, but they are not in the critical path. The architecture keeps the simulation independent enough to support those renderers later.
-

@@ -22,4 +22,9 @@ describe("computeLineOfSight", () => {
     const terrain = makeTerrain((x: number) => (x > 40 && x < 60 ? 200 : 10));
     expect(computeLineOfSight({ x: 0, y: 100, z: 0 }, { x: 100, y: 100, z: 0 }, terrain)).toBe(false);
   });
+
+  it("samples the target endpoint", () => {
+    const terrain = makeTerrain((x: number) => (x >= 99 ? 200 : 0));
+    expect(computeLineOfSight({ x: 0, y: 100, z: 0 }, { x: 100, y: 100, z: 0 }, terrain, 50)).toBe(false);
+  });
 });

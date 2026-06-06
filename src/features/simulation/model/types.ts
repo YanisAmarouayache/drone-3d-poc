@@ -45,4 +45,5 @@ export type SimulationState = {
   noFlyZone: NoFlyZone;
   observer: GroundObserver;
   lastLosUpdateSeconds: number;
+  accumulatorSeconds: number;
 };
